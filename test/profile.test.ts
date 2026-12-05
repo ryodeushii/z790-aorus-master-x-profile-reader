@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compareProfiles, decodeProfile } from "../src/profile.js";
+import { mouseReports } from "../src/mouse.js";
+import {
+  compareProfiles,
+  decodeProfile,
+  memorySettings,
+} from "../src/profile.js";
+import { vfPoint } from "../src/vf.js";
 
 function fixture(legacy = false) {
   const bytes = Buffer.alloc(legacy ? 14512 : 11611);
@@ -64,4 +70,59 @@ test("rejects truncated or unrelated files before decoding", () => {
     () => decodeProfile(file, "different board"),
     /unsupported or incomplete/,
   );
+});
+
+test("labels active V/F offsets as estimates and keeps the stored codes", () => {
+  const bytes = fixture();
+  bytes[0x1118] = 1;
+  bytes.writeUInt16LE(192, 0x1127);
+  bytes.writeUInt16LE(302, 0x1129);
+  const settings = decodeProfile(bytes, "selection").settings;
+  const eighth = settings.find((row) => row.offset === 0x1127);
+  assert.equal(eighth?.value, "≈ −110 mV");
+  assert.equal(eighth?.raw, 192);
+  assert.equal(settings.find((row) => row.offset === 0x1129)?.value, "≈ 0 mV");
+  assert.deepEqual(vfPoint(0x1127), {
+    point: 8,
+    anchor: 58,
+    low: 57,
+    high: 59,
+    shared: false,
+  });
+  assert.deepEqual(vfPoint(0x112d), {
+    point: 11,
+    anchor: 60,
+    low: 60,
+    high: 60,
+    shared: true,
+  });
+});
+
+test("brings memory ratio, XMP, runtime speed and stored voltage codes into Memory", () => {
+  const bytes = fixture();
+  bytes.writeUInt16LE(6400, 0xe00);
+  bytes.writeUInt16LE(0xffff, 0xe02);
+  bytes[0xdff] = 1;
+  bytes.writeUInt16LE(87, 0x1148);
+  const memory = memorySettings(decodeProfile(bytes, "memory").settings);
+  assert.deepEqual(
+    memory.slice(0, 3).map((row) => row.value),
+    ["64.00×", "XMP 1", "Not stored (runtime)"],
+  );
+  assert.equal(
+    memory.find((row) => row.name === "VDD A0 Voltage")?.value,
+    "Raw 87",
+  );
+});
+
+test("parses split mouse presses, wheel bursts and ignores releases or keyboard input", () => {
+  const read = mouseReports();
+  assert.deepEqual(read("q\x1b["), []);
+  assert.deepEqual(read("<0;7;9M\x1b[<0;7;9m\x1b[<64;80;24M"), [
+    { kind: "click", x: 6, y: 8 },
+    { kind: "wheel-up", x: 79, y: 23 },
+  ]);
+  assert.deepEqual(read("\x1b[<65;4;5M\x1b[<65;0;1M\x1b[A"), [
+    { kind: "wheel-down", x: 3, y: 4 },
+  ]);
 });

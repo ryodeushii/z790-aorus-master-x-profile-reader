@@ -13,9 +13,9 @@ import { Viewer } from "./viewer.js";
 
 const help = `Usage: z790-profile [--json] PROFILE [SECOND_PROFILE]
 
-Open an offline viewer or print decoded values as JSON. With two profiles,
-compare settings and raw bytes. Only 8ARPT702 exports are accepted.
-The F12 layout is decoded; the older known layout is shown as raw bytes.
+Open an offline viewer or export all decoded fields and original bytes as JSON.
+With two profiles, compare settings and raw bytes. Only 8ARPT702 exports are accepted.
+F12-layout settings are decoded; the older known layout is raw-only.
 `;
 
 function load(path: string) {
@@ -35,6 +35,23 @@ function load(path: string) {
   }
 }
 
+function exportProfile({
+  name,
+  layout,
+  bytes,
+  coveredBytes,
+  settings,
+}: ReturnType<typeof load>) {
+  return {
+    name,
+    layout,
+    totalBytes: bytes.length,
+    coveredBytes,
+    settings,
+    rawBase64: bytes.toString("base64"),
+  };
+}
+
 try {
   const { values, positionals } = parseArgs({
     options: {
@@ -51,15 +68,12 @@ try {
     const second = other ? load(other) : undefined;
     const comparison = second ? compareProfiles(profile, second) : undefined;
     if (values.json) {
-      const { name, layout, bytes, coveredBytes, settings } = profile;
+      const exported = exportProfile(profile);
       console.log(
         JSON.stringify(
           {
-            name,
-            layout,
-            totalBytes: bytes.length,
-            coveredBytes,
-            settings,
+            ...exported,
+            secondProfile: second ? exportProfile(second) : undefined,
             comparison,
           },
           null,
