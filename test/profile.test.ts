@@ -98,21 +98,26 @@ test("labels active V/F offsets as estimates and keeps the stored codes", () => 
   });
 });
 
-test("brings memory ratio, XMP, runtime speed and stored voltage codes into Memory", () => {
+test("brings memory ratio, XMP, runtime speed and decoded voltages into Memory", () => {
   const bytes = fixture();
   bytes.writeUInt16LE(6400, 0xe00);
   bytes.writeUInt16LE(0xffff, 0xe02);
   bytes[0xdff] = 1;
   bytes.writeUInt16LE(87, 0x1148);
+  bytes.writeUInt16LE(60, 0x115c);
+  bytes.writeUInt16LE(60, 0x10eb);
+  bytes.writeUInt16LE(50, 0x10de);
   const memory = memorySettings(decodeProfile(bytes, "memory").settings);
   assert.deepEqual(
     memory.slice(0, 3).map((row) => row.value),
     ["64.00×", "XMP 1", "Not stored (runtime)"],
   );
-  assert.equal(
-    memory.find((row) => row.name === "VDD A0 Voltage")?.value,
-    "Raw 87",
-  );
+  const rail = (name: string) => memory.find((row) => row.name === name);
+  assert.equal(rail("VDD A0 Voltage")?.value, "1.325 V");
+  assert.equal(rail("VDD A0 Voltage")?.raw, 87);
+  assert.equal(rail("VPP A0 Voltage")?.value, "1.790 V");
+  assert.equal(rail("VDD2 CPU")?.value, "1.380 V");
+  assert.equal(rail("Internal VCCSA")?.value, "1.280 V");
 });
 
 test("parses split mouse presses, wheel bursts and ignores releases or keyboard input", () => {

@@ -26,7 +26,7 @@ type Field = [
 // Firmware SHA-256: 88d7ae77ba732b8d7835e5cafa386fca378da5d9841ca847173facc8cdaf1b2a.
 // Generated from IFR Numeric/OneOf forms in the F12 setup module; offsets are file-relative.
 const fields: Field[] = [
-  // This prompt's help spans multiple IFR lines; the generated index omitted it.
+  // These prompts have multiline help and were omitted from the generated index.
   [
     "Memory",
     "Advanced Frequency Settings",
@@ -37,8 +37,44 @@ const fields: Field[] = [
     "memory-multiplier",
     null,
   ],
+  [
+    "Memory",
+    "DRAM Voltage Control",
+    "Internal VCCSA",
+    "Setup",
+    0x10de,
+    2,
+    "number",
+    null,
+  ],
   ...(schema as Field[]),
 ];
+
+// F12 selectors observed at their BIOS-displayed voltages: code 2 is the low
+// end of each rail's range. The step varies by rail; this isn't live telemetry.
+const railScales = new Map<
+  number,
+  readonly [minimumMv: number, stepMv: number, maximumMv: number]
+>([
+  ...[
+    0x1148, 0x114a, 0x114c, 0x114e, 0x1152, 0x1154, 0x1156, 0x1158, 0x110d,
+  ].map((offset) => [offset, [900, 5, 1800]] as const),
+  ...[0x115c, 0x115e, 0x1160, 0x1162].map(
+    (offset) => [offset, [1500, 5, 2000]] as const,
+  ),
+  [0x10eb, [800, 10, 1600]], // CPU VDD2
+  [0x10de, [800, 10, 1500]], // System Agent
+]);
+
+function railVoltage(offset: number, raw: number): string | undefined {
+  const scale = railScales.get(offset);
+  if (!scale) return;
+  const [minimum, step, maximum] = scale;
+  const millivolts = minimum + (raw - 2) * step;
+  return raw >= 2 && millivolts <= maximum
+    ? `${(millivolts / 1000).toFixed(3)} V`
+    : `Raw ${raw}`;
+}
 const layouts = {
   f12: { size: 11611, marker: 0x26e0, prefix: "6419232d113800" },
   legacy: { size: 14512, marker: 0x26e3, prefix: "64197838113800" },
@@ -132,7 +168,8 @@ export function decodeProfile(bytes: Buffer, name: string): Profile {
               width,
               raw,
               value:
-                format === "raw" && vfSelection
+                railVoltage(offset, raw) ??
+                (format === "raw" && vfSelection
                   ? estimatedOffset(raw)
                   : displayValue(
                       raw,
@@ -144,7 +181,7 @@ export function decodeProfile(bytes: Buffer, name: string): Profile {
                           ? "raw"
                           : format,
                       options,
-                    ),
+                    )),
             };
           },
         )
@@ -203,7 +240,7 @@ export function memorySettings(settings: readonly Setting[]) {
   const first = [
     0xe00, 0xdff, 0xe02, 0xe16, 0x17d8, 0x17d7, 0x1146, 0x1148, 0x114a, 0x114c,
     0x114e, 0x1150, 0x1152, 0x1154, 0x1156, 0x1158, 0x115a, 0x115c, 0x115e,
-    0x1160, 0x1162, 0x110d, 0x10eb,
+    0x1160, 0x1162, 0x110d, 0x10eb, 0x10de,
   ];
   const ranks = new Map(first.map((offset, index) => [offset, index]));
   return settings
