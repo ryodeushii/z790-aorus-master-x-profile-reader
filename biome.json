@@ -1,0 +1,7 @@
+{
+  "files": {
+    "includes": ["**", "!src/f12-fields.json", "!dist", "!artifacts"]
+  },
+  "formatter": { "indentStyle": "space" },
+  "linter": { "enabled": true }
+}

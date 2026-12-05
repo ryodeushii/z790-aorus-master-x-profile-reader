@@ -1,0 +1,161 @@
+import schema from "./f12-fields.json" with { type: "json" };
+
+export type Group = "CPU" | "Memory" | "Platform";
+type Format =
+  | "number"
+  | "choice"
+  | "mv"
+  | "milliohm100"
+  | "watts"
+  | "ratio"
+  | "raw";
+type Field = [
+  Group,
+  string,
+  string,
+  string,
+  number,
+  1 | 2 | 4,
+  Format,
+  Record<string, string> | null,
+];
+
+// Firmware SHA-256: 88d7ae77ba732b8d7835e5cafa386fca378da5d9841ca847173facc8cdaf1b2a.
+// Generated from IFR Numeric/OneOf forms in the F12 setup module; offsets are file-relative.
+const fields = schema as Field[];
+const layouts = {
+  f12: { size: 11611, marker: 0x26e0, prefix: "6419232d113800" },
+  legacy: { size: 14512, marker: 0x26e3, prefix: "64197838113800" },
+} as const;
+export const maxProfileSize = layouts.legacy.size;
+
+export type Setting = {
+  group: Group;
+  section: string;
+  name: string;
+  store: string;
+  offset: number;
+  width: number;
+  raw: number;
+  value: string;
+};
+
+export type Profile = {
+  readonly name: string;
+  readonly layout: keyof typeof layouts;
+  readonly bytes: Buffer;
+  readonly settings: readonly Setting[];
+  readonly coveredBytes: number;
+};
+
+export function terminalText(text: string): string {
+  return Array.from(text, (char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code < 32 || (code >= 127 && code <= 159) ? " " : char;
+  }).join("");
+}
+
+function displayValue(
+  raw: number,
+  format: Format,
+  options: Record<string, string> | null,
+): string {
+  switch (format) {
+    case "choice":
+      return options?.[raw] || `Raw ${raw}`;
+    case "mv":
+      return raw ? `${raw} mV` : "Auto";
+    case "milliohm100":
+      return raw ? `${(raw / 100).toFixed(2)} mΩ` : "Auto";
+    case "watts":
+      return raw ? `${raw} W` : "Raw 0";
+    case "ratio":
+      return raw > 0 && raw < 255 ? `${raw}×` : `Raw ${raw}`;
+    case "raw":
+      return `Raw ${raw}`;
+    default:
+      return String(raw);
+  }
+}
+
+export function decodeProfile(bytes: Buffer, name: string): Profile {
+  const layout = (Object.keys(layouts) as Profile["layout"][]).find((key) => {
+    const definition = layouts[key];
+    return (
+      bytes.length === definition.size &&
+      bytes.toString("hex", 0, 7) === definition.prefix &&
+      bytes.toString("ascii", definition.marker, definition.marker + 8) ===
+        "8ARPT702"
+    );
+  });
+  if (!layout)
+    throw new Error(`${name}: unsupported or incomplete 8ARPT702 profile`);
+  const covered = new Uint8Array(bytes.length);
+  const settings =
+    layout === "f12"
+      ? fields.map(
+          ([group, section, label, store, offset, width, format, options]) => {
+            const raw = bytes.readUIntLE(offset, width);
+            covered.fill(1, offset, offset + width);
+            return {
+              group,
+              section,
+              name: label,
+              store,
+              offset,
+              width,
+              raw,
+              value: displayValue(raw, format, options),
+            };
+          },
+        )
+      : [];
+  return {
+    name,
+    layout,
+    bytes,
+    settings,
+    coveredBytes: covered.reduce((sum, byte) => sum + byte, 0),
+  };
+}
+
+export function compareProfiles(before: Profile, after: Profile) {
+  if (before.layout !== after.layout)
+    throw new Error(
+      "Cannot compare different profile layouts; view each separately.",
+    );
+  const settings = before.settings.flatMap((setting, index) => {
+    const current = after.settings[index];
+    return setting.raw === current.raw
+      ? []
+      : [{ before: setting, after: current }];
+  });
+  const byteOffsets: number[] = [];
+  for (let offset = 0; offset < before.bytes.length; offset++) {
+    if (before.bytes[offset] !== after.bytes[offset]) byteOffsets.push(offset);
+  }
+  return { settings, byteOffsets };
+}
+
+export function tuningSettings(settings: readonly Setting[]) {
+  const offsets = [
+    0xd37,
+    0xd3b,
+    0x1579,
+    0x14ed,
+    0x14f7,
+    0x16ef,
+    0xd2e,
+    0xd2f,
+    ...Array.from({ length: 8 }, (_, i) => 0xcf5 + 2 * i),
+    ...Array.from({ length: 11 }, (_, i) => 0x1119 + 2 * i),
+  ];
+  const byOffset = new Map<number, Setting>();
+  for (const setting of settings) {
+    if (!byOffset.has(setting.offset)) byOffset.set(setting.offset, setting);
+  }
+  return offsets.flatMap((offset) => {
+    const setting = byOffset.get(offset);
+    return setting ? [setting] : [];
+  });
+}

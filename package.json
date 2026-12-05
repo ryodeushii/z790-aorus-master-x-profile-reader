@@ -1,0 +1,29 @@
+{
+  "name": "z790-aorus-master-x-profile-reader",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.24.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "z790-profile": "dist/src/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/src/cli.js",
+    "test": "pnpm run build && node --test dist/test/profile.test.js",
+    "check": "biome check . && tsc --noEmit"
+  },
+  "dependencies": {
+    "ink": "8.0.0",
+    "react": "19.3.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "typescript": "7.0.2"
+  }
+}
